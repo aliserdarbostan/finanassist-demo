@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title data-i18n="appTitle">FinanAssist - Kişisel Finans</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="styles.css">
+    <script type="module" src="https://cdn.jsdelivr.net/npm/emoji-picker-element@1/index.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    
+    <!-- Toast Notification Container CSS inline for simplicity -->
+    <style>
+        #toast-container {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            z-index: 9999;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .toast {
+            background: var(--expense-color);
+            color: white;
+            padding: 1rem 1.5rem;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            font-weight: 600;
+            opacity: 0;
+            transform: translateX(100%);
+            transition: all 0.3s ease;
+        }
+        .toast.show {
+            opacity: 1;
+            transform: translateX(0);
+        }
+        .badge-list {
+            display: flex;
+            gap: 0.5rem;
+            flex-wrap: wrap;
+            margin-top: 1rem;
+        }
+        .badge {
+            background: rgba(139, 92, 246, 0.2);
+            color: #8b5cf6;
+            padding: 0.3rem 0.6rem;
+            border-radius: 12px;
+            font-size: 0.8rem;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            gap: 0.3rem;
+            opacity: 0.5;
+            filter: grayscale(1);
+            transition: all 0.3s ease;
+        }
+        .badge.unlocked {
+            opacity: 1;
+            filter: grayscale(0);
+            box-shadow: 0 0 10px rgba(139, 92, 246, 0.4);
+        }
+    </style>
+</head>
+<body>
+    <div id="toast-container"></div>
+
+    <div class="app-layout">
+        <aside class="sidebar glass-sidebar">
+            <div class="sidebar-logo">Finan<span>Assist</span></div>
+            
+            <!-- GAMIFICATION BADGES -->
+            <div style="padding: 0 1.5rem;">
+                <h4 style="font-size:0.8rem; color:var(--text-muted); margin-bottom:0.2rem; text-transform:uppercase;">Başarımlar</h4>
+                <div class="badge-list" id="badge-container">
+                    <div class="badge" id="badge-first" title="İlk İşlem">🟢</div>
+                    <div class="badge" id="badge-saver" title="Kumbara Canavarı (5000+ TL)">💰</div>
+                    <div class="badge" id="badge-analyst" title="Analist (10+ Etiket)">📊</div>
+                </div>
+            </div>
+
+            <nav class="sidebar-nav" style="margin-top:1rem;">
+                <button class="nav-btn active" data-target="dashboard"><span data-i18n="menuDashboard">📊 Gösterge Paneli</span></button>
+                <button class="nav-btn" data-target="wallets"><span>💳 Cüzdanlarım</span></button>
+                <button class="nav-btn" data-target="transactions"><span data-i18n="menuTransactions">📋 Tüm İşlemler</span></button>
+                <button class="nav-btn" data-target="subscriptions"><span>🔄 Abonelikler</span></button>
+                <button class="nav-btn" data-target="trends"><span>📈 Trend Analizi</span></button>
+                <button class="nav-btn" data-target="budget"><span data-i18n="menuBudget">🎯 Bütçe Hedefleri</span></button>
+                <button class="nav-btn" data-target="archive"><span data-i18n="menuArchive">📁 Geçmiş Aylar (Arşiv)</span></button>
+                <button class="nav-btn" data-target="faq"><span data-i18n="menuFaq">❓ SSS</span></button>
+                <button class="nav-btn" data-target="settings"><span data-i18n="menuSettings">⚙️ Ayarlar</span></button>
+            </nav>
+            <div class="sidebar-footer" style="flex-direction: column; align-items: stretch; gap: 0.5rem;">
+                <div style="display: flex; justify-content: space-between; align-items: center;">
+                    <div style="display: flex; gap: 0.5rem;">
+                        <button class="icon-btn" onclick="toggleDarkMode()" title="Tema Değiştir">🌙</button>
+                        <button class="icon-btn" id="lang-btn" onclick="toggleLanguage()" title="Change Language">🌍 TR</button>
+                    </div>
+                    <button class="icon-btn" onclick="logout()" title="Çıkış Yap" style="color:var(--expense-color);">🚪</button>
+                </div>
+            </div>
+        </aside>
+
+        <main class="main-area">
+            
+            <!-- VIEW: DASHBOARD -->
+            <section id="view-dashboard" class="view-section active">
+                <header class="mobile-only">
+                    <h1>Finan<span>Assist</span></h1>
+                </header>
+
+                <section class="budget-section glass">
+                    <div class="budget-header">
+                        <span class="budget-title"><span data-i18n="monthlyBudget">Genel Aylık Bütçe</span>: 
+                            <strong id="budget-display">₺10.000</strong>
+                            <button class="icon-btn edit-btn" onclick="editBudget()" title="Bütçeyi Düzenle">✏️</button>
+                        </span>
+                        <span id="budget-status" class="budget-status" data-i18n="budgetRemaining">Kalan: ₺0</span>
+                    </div>
+                    <div class="progress-bar">
+                        <div class="progress-fill" id="budget-progress"></div>
+                    </div>
+                </section>
+
+                <section class="dashboard">
+                    <div class="card glass">
+                        <h3 data-i18n="totalBalance">Toplam Bakiye (Tüm Cüzdanlar)</h3>
+                        <h2 id="total-balance">₺0.00</h2>
+                    </div>
+                    <div class="card glass income-card">
+                        <h3 data-i18n="income">Gelir</h3>
+                        <h2 id="total-income">₺0.00</h2>
+                    </div>
+                    <div class="card glass expense-card">
+                        <h3 data-i18n="expense">Gider</h3>
+                        <h2 id="total-expense">₺0.00</h2>
+                    </div>
+                    <div class="card glass savings-card">
+                        <h3 data-i18n="savings">Kumbaram</h3>
+                        <h2 id="total-savings">₺0.00</h2>
+                    </div>
+                </section>
+
+                <div class="main-content">
+                    <div class="left-column">
+                        <section class="form-section glass">
+                            <h2 data-i18n="addNewTransaction">Yeni İşlem Ekle</h2>
+                            <form id="transaction-form">
+                                <div class="form-group">
+                                    <label>Cüzdan / Hesap</label>
+                                    <select id="wallet_id" required>
+                                        <!-- JS will populate -->
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label for="title" data-i18n="transactionName">İşlem Adı</label>
+                                    <input type="text" id="title" placeholder="Örn: Market, Maaş" required>
+                                </div>
+                                <div class="form-group">
+                                    <label for="amount" data-i18n="amount">Tutar</label>
+                                    <input type="number" id="amount" step="0.01" placeholder="0.00" required>
+                                </div>
+                                <div class="form-row">
+                                    <div class="form-group">
+                                        <label for="type" data-i18n="type">Tür</label>
+                                        <select id="type" required>
+                                            <option value="expense" data-i18n="expense">Gider</option>
+                                            <option value="income" data-i18n="income">Gelir</option>
+                                            <option value="kumbara" data-i18n="savings">Kumbara (Birikim)</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="category" data-i18n="category">Ana Kategori</label>
+                                        <select id="category" required>
+                                            <option value="Zorunlu İhtiyaç">Zorunlu İhtiyaç</option>
+                                            <option value="Kişisel Zevk">Kişisel Zevk</option>
+                                            <option value="Ulaşım & Seyahat">Ulaşım & Seyahat</option>
+                                            <option value="Eğitim & Kariyer">Eğitim & Kariyer</option>
+                                            <option value="Fatura & Vergi">Fatura & Vergi</option>
+                                            <option value="Diğer">Diğer</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div class="form-group">
+                                    <label for="tags">Etiketler (Opsiyonel)</label>
+                                    <input type="text" id="tags" placeholder="Örn: #kahve, #kira">
+                                </div>
+                                <button type="submit" class="btn-primary" data-i18n="addBtn">Ekle</button>
+                            </form>
+                        </section>
+                    </div>
+
+                    <div class="right-column">
+                        <section class="chart-section glass">
+                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; border-bottom: 1px solid var(--card-border); padding-bottom: 0.5rem;">
+                                <h2><span data-i18n="expenseAnalysis">Harcama Analizi</span></h2>
+                                <select id="chart-type-selector" onchange="updateDashboardUI()" style="padding: 0.3rem 0.5rem; font-size: 0.85rem;">
+                                    <option value="all" data-i18n="grandTotal">Genel Toplam</option>
+                                    <option value="Zorunlu İhtiyaç">Zorunlu İhtiyaç</option>
+                                    <option value="Kişisel Zevk">Kişisel Zevk</option>
+                                    <option value="Ulaşım & Seyahat">Ulaşım & Seyahat</option>
+                                    <option value="Eğitim & Kariyer">Eğitim & Kariyer</option>
+                                    <option value="Fatura & Vergi">Fatura & Vergi</option>
+                                    <option value="Diğer">Diğer</option>
+                                </select>
+                            </div>
+                            <div class="chart-container">
+                                <canvas id="expenseChart"></canvas>
+                            </div>
+                        </section>
+                    </div>
+                </div>
+
+                <section class="history-section glass">
+                    <div class="history-header">
+                        <h2 data-i18n="recentTransactions">Son İşlemler</h2>
+                        <button class="btn-secondary" onclick="document.querySelector('[data-target=transactions]').click()" data-i18n="seeAllBtn">Tümünü Gör</button>
+                    </div>
+                    <ul id="recent-transaction-list" class="transaction-list"></ul>
+                </section>
+            </section>
+
+            <!-- VIEW: CÜZDANLAR -->
+            <section id="view-wallets" class="view-section hidden">
+                <div class="view-header">
+                    <h2>💳 Cüzdanlarım & Hesaplarım</h2>
+                    <p class="subtitle">Paranızı farklı hesaplara bölerek yönetin (Örn: Nakit, Akbank, Kredi Kartı).</p>
+                </div>
+                
+                <div class="glass p-3 mb-3">
+                    <h3>Yeni Cüzdan Ekle</h3>
+                    <div class="form-row mt-2">
+                        <div class="form-group">
+                            <input type="text" id="wallet-name" placeholder="Cüzdan Adı (Örn: Kredi Kartı)">
+                        </div>
+                        <div class="form-group">
+                            <input type="number" id="wallet-balance" placeholder="Başlangıç Bakiyesi">
+                        </div>
+                        <div class="form-group">
+                            <select id="wallet-type">
+                                <option value="debit">Nakit / Banka Hesabı</option>
+                                <option value="credit">Kredi Kartı (Borç)</option>
+                            </select>
+                        </div>
+                        <button class="btn-primary" onclick="addWallet()" style="margin-top:0;">Ekle</button>
+                    </div>
+                </div>
+
+                <div id="wallets-list" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 1rem;">
+                    <!-- JS populate -->
+                </div>
+            </section>
+
+            <!-- VIEW: ABONELİKLER -->
+            <section id="view-subscriptions" class="view-section hidden">
+                <div class="view-header">
+                    <h2>🔄 Düzenli Ödemeler & Abonelikler</h2>
+                    <p class="subtitle">Her ay otomatik olarak bütçenizden düşülecek aboneliklerinizi ekleyin (Örn: Kira, Netflix).</p>
+                </div>
+                
+                <div class="glass p-3 mb-3">
+                    <h3>Yeni Abonelik Ekle</h3>
+                    <div class="form-row mt-2">
+                        <div class="form-group">
+                            <input type="text" id="sub-title" placeholder="Abonelik Adı (Örn: Netflix)">
+                        </div>
+                        <div class="form-group">
+                            <input type="number" id="sub-amount" placeholder="Aylık Tutar">
+                        </div>
+                        <div class="form-group">
+                            <select id="sub-wallet">
+                                <!-- wallets go here -->
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <select id="sub-category">
+                                <option value="Kişisel Zevk">Kişisel Zevk</option>
+                                <option value="Zorunlu İhtiyaç">Zorunlu İhtiyaç</option>
+                                <option value="Fatura & Vergi">Fatura & Vergi</option>
+                                <option value="Diğer">Diğer</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <input type="number" id="sub-day" placeholder="Kesinti Günü (1-31)" min="1" max="31">
+                        </div>
+                        <button class="btn-primary" onclick="addSubscription()" style="margin-top:0;">Ekle</button>
+                    </div>
+                </div>
+
+                <div id="subscriptions-list" class="table-container glass">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Abonelik</th>
+                                <th>Kategori</th>
+                                <th>Cüzdan</th>
+                                <th>Tutar</th>
+                                <th>Her Ayın (Günü)</th>
+                                <th>İşlem</th>
+                            </tr>
+                        </thead>
+                        <tbody id="sub-tbody"></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- VIEW: TREND ANALİZİ -->
+            <section id="view-trends" class="view-section hidden">
+                <div class="view-header">
+                    <h2>📈 Trend Analizi & Raporlar</h2>
+                    <p class="subtitle">Gelir gider grafiği ve etiketlere göre harcama analizleriniz.</p>
+                </div>
+                
+                <div class="chart-section glass" style="margin-bottom: 2rem;">
+                    <h3>Aylık Nakit Akışı (Son 6 Ay)</h3>
+                    <div class="chart-container" style="height: 300px; margin-top:1rem;">
+                        <canvas id="trendLineChart"></canvas>
+                    </div>
+                </div>
+
+                <div class="glass p-3">
+                    <h3>Etiket (#) Özetleri</h3>
+                    <p style="font-size:0.9rem; color:var(--text-muted); margin-bottom:1rem;">Hangi etikete toplam ne kadar harcadınız?</p>
+                    <div id="tag-summary-list" style="display: flex; flex-wrap: wrap; gap: 1rem;">
+                        <!-- JS populate -->
+                    </div>
+                </div>
+            </section>
+
+            <!-- VIEW: BÜTÇE HEDEFLERİ (Keep existing structure) -->
+            <section id="view-budget" class="view-section hidden">
+                <div class="view-header">
+                    <h2 data-i18n="budgetTitle">🎯 Kategori Bütçe Hedefleri</h2>
+                    <p class="subtitle" data-i18n="budgetSubtitle">Belirli kategoriler için aylık maksimum harcama limitleri belirle.</p>
+                </div>
+                
+                <div class="glass p-3 mb-3">
+                    <h3 data-i18n="addNewGoal">Yeni Hedef Ekle</h3>
+                    <div class="form-row mt-2">
+                        <div class="form-group">
+                            <input type="text" id="budget-cat-name" placeholder="Kategori Adı">
+                        </div>
+                        <div class="form-group">
+                            <input type="number" id="budget-cat-limit" placeholder="Aylık Limit Tutarı">
+                        </div>
+                        <button class="btn-primary" onclick="addCategoryBudget()" style="margin-top:0;" data-i18n="addGoalBtn">Hedef Ekle</button>
+                    </div>
+                </div>
+                <div id="category-budgets-list" class="category-budgets-grid"></div>
+            </section>
+
+            <!-- VIEW: TÜM İŞLEMLER (Keep existing) -->
+            <section id="view-transactions" class="view-section hidden">
+                <div class="view-header">
+                    <h2 data-i18n="allTransactionsTitle">📋 Tüm İşlem Geçmişi</h2>
+                    <input type="text" id="table-search" placeholder="İşlem ara..." class="search-input">
+                </div>
+                <div class="table-container glass">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Tarih</th>
+                                <th>İşlem Adı</th>
+                                <th>Kategori</th>
+                                <th>Etiketler</th>
+                                <th>Cüzdan</th>
+                                <th>Tür</th>
+                                <th style="text-align: right;">Tutar</th>
+                                <th style="text-align: center;">İşlem</th>
+                            </tr>
+                        </thead>
+                        <tbody id="all-transactions-tbody"></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- VIEW: ARŞİV (Keep existing, abbreviated for brevity) -->
+            <section id="view-archive" class="view-section hidden">
+                <div class="view-header">
+                    <h2>📁 Geçmiş Aylar (Arşiv)</h2>
+                </div>
+                <div class="glass p-3 text-center" style="color:var(--text-muted)">
+                    Bu ekran şimdilik devre dışı bırakılmıştır. Yeni mimaride veri yapısı değişti.
+                </div>
+            </section>
+
+            <!-- VIEW: SSS (Keep existing) -->
+            <section id="view-faq" class="view-section hidden">
+                <div class="view-header">
+                    <h2>❓ Sıkça Sorulan Sorular</h2>
+                </div>
+                <div class="faq-container">
+                    <details class="faq-item glass">
+                        <summary>Abonelikler nasıl çalışır?</summary>
+                        <p>Her giriş yaptığınızda sistem güncel tarihi kontrol eder. Eğer ayın belirlenen günü gelmişse abonelik ücretini otomatik olarak seçtiğiniz cüzdandan düşer.</p>
+                    </details>
+                </div>
+            </section>
+
+            <!-- VIEW: AYARLAR (Keep existing) -->
+            <section id="view-settings" class="view-section hidden">
+                <div class="view-header">
+                    <h2 data-i18n="settingsTitle">⚙️ Uygulama Ayarları</h2>
+                </div>
+                <div class="settings-grid">
+                    <div class="glass p-3 settings-card">
+                        <h3 data-i18n="appearanceTitle">Görünüm</h3>
+                        <div class="setting-item mt-2">
+                            <span>Karanlık Mod</span>
+                            <label class="switch">
+                                <input type="checkbox" id="dark-mode-toggle" onchange="toggleDarkMode(true)">
+                                <span class="slider round"></span>
+                            </label>
+                        </div>
+                    </div>
+                    <div class="glass p-3 settings-card danger-zone">
+                        <h3 style="color: var(--expense-color);">Tehlikeli İşlemler</h3>
+                        <div class="setting-item">
+                            <div>
+                                <strong>Tüm Verileri Sıfırla</strong>
+                                <p style="font-size:0.8rem; color:var(--text-muted);">Tüm hesapları, abonelikleri ve cüzdanları siler.</p>
+                            </div>
+                            <button class="btn-danger" onclick="resetAllData()">Her Şeyi Sil</button>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <footer class="site-footer">
+                <div class="footer-content">
+                    <p>&copy; 2026 FinanAssist Inc.</p>
+                </div>
+            </footer>
+        </main>
+    </div>
+
+    <!-- Auth Modal (Login / Register) -->
+    <div id="auth-modal" class="modal-overlay">
+        <div class="modal-content glass" style="max-width: 400px; text-align: center;">
+            <h2 style="margin-bottom: 0.5rem; font-size: 1.8rem;">Finan<span style="color:var(--primary-color);">Assist</span></h2>
+            <p style="color:var(--text-muted); margin-bottom: 2rem;">Hesabına giriş yap veya kayıt ol.</p>
+            
+            <form id="auth-form" onsubmit="handleAuth(event)" style="display: flex; flex-direction: column; gap: 1rem; text-align: left;">
+                <input type="text" id="auth-username" placeholder="Kullanıcı Adı" required style="width: 100%;">
+                <input type="password" id="auth-password" placeholder="Şifre" required style="width: 100%;">
+                
+                <div style="display: flex; gap: 1rem; margin-top: 1rem;">
+                    <button type="submit" onclick="authAction='login'" class="btn-primary" style="flex: 1;">Giriş Yap</button>
+                    <!-- <button type="submit" onclick="authAction='register'" class="btn-secondary" style="flex: 1;">Kayıt Ol</button> -->
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.0.0"></script>
+    <script src="app.js"></script>
+</body>
+</html>
